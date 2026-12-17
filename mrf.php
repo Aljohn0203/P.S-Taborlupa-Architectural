@@ -88,6 +88,9 @@ if (isset($_GET['api'])) {
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             INDEX (site), INDEX (reference_no)
         ) DEFAULT CHARSET=utf8mb4');
+                if (!$pdo->query("SHOW COLUMNS FROM mrf_forms LIKE 'status'")->fetch()) {
+            $pdo->exec("ALTER TABLE mrf_forms ADD COLUMN status ENUM('Pending','Approved','Rejected','On Hold') NOT NULL DEFAULT 'Pending'");
+        }
     } catch (Exception $e) { out(['error' => 'Hindi makakonekta sa database: ' . $e->getMessage()], 500); }
 
     try {
@@ -96,7 +99,7 @@ if (isset($_GET['api'])) {
         switch ($_GET['api']) {
 
         case 'list':
-            $rows = $pdo->query('SELECT id, site, reference_no, project, scope_of_work, date_from, total_amount FROM mrf_forms ORDER BY updated_at DESC LIMIT 500')->fetchAll();
+            $rows = $pdo->query('SELECT id, site, reference_no, project, scope_of_work, date_from, total_amount, status FROM mrf_forms ORDER BY updated_at DESC LIMIT 500')->fetchAll();
             foreach ($rows as &$r) { $r['can_delete'] = $isAdmin; $r['total_amount'] = (float)$r['total_amount']; }
             unset($r);
             out(['items' => $rows]);
@@ -155,7 +158,31 @@ if (isset($_GET['api'])) {
             $pdo->prepare('DELETE FROM mrf_forms WHERE id = ?')->execute([(int)($in['id'] ?? 0)]);
             out(['ok' => true]);
 
-        default:
+                case 'new':
+            if (!$isAdmin) out(['error' => 'Admin lang.'], 403);
+            $max = (int)$pdo->query('SELECT COALESCE(MAX(id),0) FROM mrf_forms')->fetchColumn();
+            $since = isset($_GET['since']) ? (int)$_GET['since'] : -1;
+            $items = [];
+            if ($since >= 0) {
+                $st = $pdo->prepare("SELECT f.id, f.site, f.reference_no, f.project, f.scope_of_work, f.total_amount, f.status, u.name AS requested_by
+                    FROM mrf_forms f LEFT JOIN users u ON u.id = f.created_by
+                    WHERE f.id > ? AND f.id <= ? AND f.status = 'Pending' ORDER BY f.id ASC LIMIT 50");
+                $st->execute([$since, $max]);
+                $items = $st->fetchAll();
+                foreach ($items as &$it) { $it['total_amount'] = (float)$it['total_amount']; }
+                unset($it);
+            }
+            out(['max' => $max, 'items' => $items]);
+
+        case 'status':
+            if (!$isAdmin) out(['error' => 'Admin lang ang puwedeng mag-approve o mag-reject.'], 403);
+            $allowed = ['Pending', 'Approved', 'Rejected', 'On Hold'];
+            $status = cut($in['status'] ?? '', 20);
+            $id = (int)($in['id'] ?? 0);
+            if (!$id || !in_array($status, $allowed, true)) out(['error' => 'Maling status.'], 400);
+            $pdo->prepare('UPDATE mrf_forms SET status = ? WHERE id = ?')->execute([$status, $id]);
+            out(['ok' => true]);
+            default:
             out(['error' => 'Hindi kilalang action.'], 400);
         }
     } catch (Throwable $e) { out(['error' => 'Error sa server: ' . $e->getMessage()], 500); }
@@ -255,6 +282,10 @@ const fmtQty = n => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDi
 const fmtLong = d => { if (!d) return ''; const t = new Date(d + 'T00:00:00'); return isNaN(t) ? '' : t.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); };
 const prefixOf = site => (SITES.find(s => s.name === site) || SITES[0]).prefix;
 const blankRow = () => ({ qty: 0, unit: '', description: '', remarks: '', price: 0 });
+const ST = ['Pending', 'Approved', 'Rejected', 'On Hold'];
+const ST_CLR = { 'Pending': 'warning text-dark', 'Approved': 'success', 'Rejected': 'danger', 'On Hold': 'secondary' };
+const stBadge = s => `<span class="badge bg-${ST_CLR[s] || 'secondary'}">${esc(s || 'Pending')}</span>`;
+const stSelect = i => `<select class="form-select form-select-sm w-auto" data-st="${i.id}">${ST.map(s => `<option ${s === (i.status || 'Pending') ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
 
 function note(text, ok) {
   $('#msg').innerHTML = text ? '<div class="alert alert-' + (ok ? 'success' : 'danger') + ' py-2">' + esc(text) + '</div>' : '';
@@ -292,10 +323,11 @@ async function showList() {
       <div class="tabs">${SITES.map(s => `<button data-site="${esc(s.name)}" class="${s.name === listSite ? 'on' : ''}">${esc(s.name)}</button>`).join('')}</div>
       <input class="form-control mb-3" id="listQ" placeholder="Hanapin ang reference no., project, scope..." value="${esc(listQ)}">
       <div class="table-responsive"><table class="table align-middle" style="min-width:640px">
-        <thead><tr><th>Reference No.</th><th>Project</th><th>Scope</th><th>Date</th><th class="text-end">Total</th><th></th></tr></thead>
+        <thead><tr><th>Reference No.</th><th>Project</th><th>Scope</th><th>Date</th><th class="text-end">Total</th><th>Status</th><th></th></tr></thead>
         <tbody>${shown.length ? shown.map(i => `<tr>
           <td class="fw-semibold">${esc(i.reference_no)}</td><td>${esc(up(i.project)) || '—'}</td><td>${esc(up(i.scope_of_work)) || '—'}</td>
           <td>${esc(fmtLong(i.date_from)) || '—'}</td><td class="text-end">${i.total_amount > 0 ? '₱ ' + money(i.total_amount) : '—'}</td>
+         <td>${i.can_delete ? stSelect(i) : stBadge(i.status)}</td>
           <td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-primary" data-open="${i.id}">Open</button>
           ${i.can_delete ? `<button class="btn btn-sm btn-outline-danger" data-del="${i.id}">Delete</button>` : ''}</td></tr>`).join('')
           : '<tr><td colspan="6" class="text-center text-secondary py-4">Wala pang MRF sa ' + esc(listSite) + '. Pindutin ang + New MRF.</td></tr>'}
@@ -314,6 +346,10 @@ async function showList() {
       SIGN.forEach(g => { cur.signers[g.k] = sg[g.k] ? { name: sg[g.k].name || '', pos: sg[g.k].pos || '' } : d[g.k]; });
       renderEditor();
     } catch (e) { note(e.message); }
+  });
+    document.querySelectorAll('[data-st]').forEach(s => s.onchange = async () => {
+    try { await api('status', { id: Number(s.dataset.st), status: s.value }); note('Na-update ang status.', true); showList(); }
+    catch (e) { note(e.message); }
   });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm('I-delete ang MRF na ito?')) return;
@@ -525,6 +561,11 @@ function exportXls() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+window.addEventListener('mrf-updated', () => { if (!cur) showList(); });
+
 showList();
 </script>
+
+<?php if ($isAdmin): ?><script src="mrf_popup.js"></script><?php endif; ?>
+
 </body></html>

@@ -300,15 +300,16 @@ async function showList() {
         <h3 class="m-0">Vale Forms</h3>
         <div class="d-flex gap-2"><a class="btn btn-outline-success" href="labor_fee.php">Labor Fee Receipt</a><button class="btn btn-primary" id="newBtn">+ New Form</button></div>
       </div>
-      <div class="table-responsive"><table class="table align-middle">
-        <thead><tr><th>Project</th><th>Scope</th><th>Week</th><th>Date</th><th class="text-end">Total</th><th>Prepared by</th><th></th></tr></thead>
+           <div class="table-responsive"><table class="table align-middle" style="table-layout:fixed;min-width:650px">
+        <colgroup><col style="width:28%"><col style="width:26%"><col style="width:12%"><col style="width:16%"><col style="width:18%"></colgroup>
+        <thead><tr><th>Project</th><th>Scope</th><th>Week</th><th>Date</th><th></th></tr></thead>
         <tbody>${items.length ? items.map(i => `<tr>
           <td>${esc(up(i.project)) || '—'}</td><td>${esc(up(i.scope_of_work)) || '—'}</td><td>${esc(up(i.week_no)) || '—'}</td>
-          <td>${esc(i.form_date) || '—'}</td><td class="text-end">${money(i.total_amount)}</td><td>${esc(i.prepared_by) || '—'}</td>
+          <td>${esc(i.form_date) || '—'}</td>
           <td class="text-end">
             <button class="btn btn-sm btn-outline-primary" data-open="${i.id}">Open</button>
             ${i.can_delete ? `<button class="btn btn-sm btn-outline-danger" data-del="${i.id}">Delete</button>` : ''}
-          </td></tr>`).join('') : '<tr><td colspan="7" class="text-center text-secondary py-4">Wala pang naka-save. Pindutin ang + New Form.</td></tr>'}
+          </td></tr>`).join('') : '<tr><td colspan="5" class="text-center text-secondary py-4">Wala pang naka-save. Pindutin ang + New Form.</td></tr>'}
         </tbody></table></div>
     </div>`;
   $('#newBtn').onclick = () => { cur = blankForm(); renderEditor(); };
@@ -402,6 +403,7 @@ function sigRelHTML(g) {
   return `<div class="sig"><div class="nmt up" id="rs-${g.k}-n"></div><div class="cap"><span id="rs-${g.k}-c"></span></div></div>`;
 }
 
+/* Editor ng Vale Request at Vale Release */
 function renderEditor() {
   const f = cur, ro = f.can_edit ? '' : 'disabled';
   const logo = `<img src="assets/icons/pstlogo.png" alt="" style="height:90px" onerror="this.style.display='none'">`;
@@ -480,7 +482,42 @@ function renderEditor() {
   });
   document.querySelectorAll('.pos').forEach(fitPos);
 
-  $('#view').oninput
+  // Automatic input handling
+$('#view').oninput = (e) => {
+  const t = e.target;
+
+  if (t.classList.contains('pos')) fitPos(t);
+  if (t.classList.contains('amt')) liveAmt(t);
+
+  refreshComputed();
+};
+
+// Format amount kapag umalis sa input
+$('#view').onfocusout = (e) => {
+  if (e.target.classList.contains('amt')) {
+    finalAmt(e.target);
+    refreshComputed();
+  }
+};
+
+// Enter para lumipat sa susunod na row
+$('#view').onkeydown = (e) => {
+  if (e.key !== 'Enter' || !e.target.matches('#rq-body input')) return;
+
+  e.preventDefault();
+
+  if (e.target.classList.contains('amt')) {
+    finalAmt(e.target);
+    refreshComputed();
+  }
+
+  const tr = e.target.closest('tr').nextElementSibling;
+
+  if (tr) {
+    const nx = tr.querySelector('[data-k="' + e.target.dataset.k + '"]');
+    if (nx) nx.focus();
+  }
+};
   $('#view').onfocusout = (e) => {
     if (e.target.classList && e.target.classList.contains('amt')) {
       const v = parseAmt(e.target.value);
@@ -624,5 +661,47 @@ function exportXls() {
 }
 
 showList();
+</script>
+<style>
+  #tabs{display:flex;gap:4px;max-width:1200px;margin:0 auto 8px}
+  #tabs[hidden],#side,a[href="labor_fee.php"]{display:none!important}
+  #tabs button{border:0;border-bottom:3px solid var(--c);background:#e9eef8;border-radius:8px 8px 0 0;padding:9px 18px;color:#555}
+  #tabs button.on{background:#fff;font-weight:700;color:#000}
+  #view{min-width:0!important}
+  #lb-frame{display:block;width:100%;max-width:850px;height:85vh;margin:0 auto;border:0;background:#fff;border-radius:14px}
+  #lb-frame[hidden]{display:none}
+  @media print{#tabs,#lb-frame{display:none!important}}
+</style>
+<script>
+(() => {
+  const view = document.getElementById('view');
+  const tabs = document.createElement('div');
+  tabs.id = 'tabs';
+  tabs.innerHTML = '<button style="--c:#34a853">Vale Request at Release</button><button style="--c:#1a73e8">Labor Receipt</button>';
+  const frame = document.createElement('iframe');
+  frame.id = 'lb-frame';
+  view.before(tabs);
+  view.after(frame);
+  frame.src = 'labor_receipt.php';
+  const [valeBtn, laborBtn] = tabs.children;
+  const show = (labor) => {
+    view.hidden = labor;
+    frame.hidden = !labor;
+    valeBtn.classList.toggle('on', !labor);
+    laborBtn.classList.toggle('on', labor);
+   
+  };
+  valeBtn.onclick = () => show(false);
+  laborBtn.onclick = () => show(true);
+  let wasOpen = false;
+  const check = () => {
+    const open = !!document.getElementById('form-req');
+    tabs.hidden = !open;
+    if (!open || !wasOpen) show(false);
+    wasOpen = open;
+  };
+  new MutationObserver(check).observe(view, { childList: true });
+  check();
+})();
 </script>
 </body></html>

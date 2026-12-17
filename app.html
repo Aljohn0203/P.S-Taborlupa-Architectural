@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="fil"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12345a"><title>P.S Taborlupa Architectural Services</title><link rel="manifest" href="manifest.json"><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><link href="assets/css/app.css" rel="stylesheet"></head>
+<body><nav class="navbar navbar-dark bg-primary"><div class="container-fluid"><a class="navbar-brand fw-bold" href="#">P.S Taborlupa Architectural Services</a><div class="d-flex align-items-center gap-2"><span id="network" class="badge text-bg-success">Online</span><span id="who" class="text-white small"></span><a class="btn btn-sm btn-light" href="logout.php">Logout</a></div></div></nav>
+<div class="container-fluid py-3"><div class="row g-3"><aside class="col-lg-2"><div class="list-group">
+<a class="list-group-item list-group-item-action active" href="#dashboard" data-view="dashboard">Dashboard</a>
+<a class="list-group-item list-group-item-action" href="#projects" data-view="projects">Projects</a>
+<a class="list-group-item list-group-item-action" href="#documents" data-view="documents">Documents</a>
+<a class="list-group-item list-group-item-action" href="vale.php">Vale Forms</a>
+<a class="list-group-item list-group-item-action" href="inventory.php">Material Inventory</a>
+<a class="list-group-item list-group-item-action" href="mrf.php">Material Requisition</a>
+<a class="list-group-item list-group-item-action" href="tracking.php">Tracking and Delivery</a>
+<a class="list-group-item list-group-item-action" href="users.php" id="usersLink" hidden>User Management</a>
+</div><div class="small text-secondary mt-3">Offline records are stored on this device. Sync when connected.</div></aside>
+<main class="col-lg-10"><div id="appContent"><div class="text-center py-5">Loading P.S Taborlupa Architectural Services...</div></div></main></div></div>
+<script src="assets/js/app.js"></script><script>if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);</script></body></html>
+
+</body>
+</html>
+<script>
+/* P.S Taborlupa Architectural Services - Files section v3 (naka-overlay lang, hindi ginagalaw ang laman ng app) */
+(function () {
+  let DB_NAME = 'architrack_files'; const STORE = 'items';
+  let db, currentFolder = null, query = '', panel = null, isOpen = false;
+
+  function openDB() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = () => {
+        const s = r.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+        s.createIndex('parent', 'parent');
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  const tx = (m) => db.transaction(STORE, m).objectStore(STORE);
+  const wrap = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+  const all = () => wrap(tx('readonly').getAll());
+  const put = (i) => wrap(tx('readwrite').put(i));
+  const get = (id) => wrap(tx('readonly').get(id));
+  const del = (id) => wrap(tx('readwrite').delete(id));
+  async function deleteTree(id) {
+    const items = await all();
+    for (const c of items.filter(i => i.parent === id)) await deleteTree(c.id);
+    await del(id);
+  }
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const size = (b) => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : b < 1073741824 ? (b / 1048576).toFixed(1) + ' MB' : (b / 1073741824).toFixed(2) + ' GB';
+  const fmtDate = (t) => new Date(t).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
+  function kind(name) {
+    const e = (name.split('.').pop() || '').toLowerCase();
+    if (['xls', 'xlsx', 'csv', 'xlsm'].includes(e)) return { t: 'XLS', c: '#1d7a46' };
+    if (['doc', 'docx'].includes(e)) return { t: 'DOC', c: '#2b5fb4' };
+    if (e === 'pdf') return { t: 'PDF', c: '#c0392b' };
+    if (['ppt', 'pptx'].includes(e)) return { t: 'PPT', c: '#d35400' };
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(e)) return { t: 'IMG', c: '#8e44ad' };
+    if (['dwg', 'dxf', 'rvt', 'skp', 'ifc'].includes(e)) return { t: 'CAD', c: '#0e7c86' };
+    if (['zip', 'rar', '7z'].includes(e)) return { t: 'ZIP', c: '#7f8c8d' };
+    return { t: (e || 'FILE').slice(0, 4).toUpperCase(), c: '#5d6d7e' };
+  }
+
+  const css = `
+  #nav-files.ft-on,#nav-files.ft-on *{background:#12356b!important;color:#fff!important}
+  .ft-dim,.ft-dim *{background:#fff!important;color:#102a43!important;box-shadow:none!important}
+  .ft-wrap{font-family:inherit;color:#102a43}
+  .ft-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+  .ft-head h1{margin:0;font-size:2.1rem;color:#12356b}
+  .ft-head p{margin:4px 0 0;color:#6b7c93}
+  .ft-btns{display:flex;gap:8px;flex-wrap:wrap}
+  .ft-btn{border:1px solid #12356b;background:#fff;color:#12356b;border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+  .ft-btn.primary{background:#12356b;color:#fff}
+  .ft-btn:hover{opacity:.88}
+  .ft-btn.sm{padding:5px 10px;font-size:.85rem;border-radius:8px}
+  .ft-btn.danger{border-color:#d63a4a;color:#d63a4a}
+  .ft-search{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #d5dde8;border-radius:10px;font:inherit;margin-bottom:12px;background:#fff}
+  .ft-crumbs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:12px;color:#6b7c93}
+  .ft-crumbs a{color:#2b5fb4;cursor:pointer;font-weight:600}
+  .ft-card{background:#fff;border-radius:14px;overflow:hidden}
+  .ft-drop{border:2px dashed transparent;transition:.15s;border-radius:14px}
+  .ft-drop.over{border-color:#2b5fb4;background:#eef4ff}
+  .ft-row{display:grid;grid-template-columns:minmax(220px,3fr) 1fr 1fr auto;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid #edf1f6}
+  .ft-row.hd{border-top:0;font-weight:700;color:#102a43}
+  .ft-name{display:flex;gap:12px;align-items:center;min-width:0;cursor:pointer}
+  .ft-name span.n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  .ft-ico{flex:none;width:38px;height:30px;border-radius:6px;color:#fff;font-size:.7rem;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .ft-folder{flex:none;width:38px;height:30px;border-radius:6px;background:#f4b942;display:flex;align-items:center;justify-content:center;color:#7a5200;font-weight:700;font-size:.7rem}
+  .ft-muted{color:#6b7c93;font-size:.92rem}
+  .ft-acts{display:flex;gap:6px;justify-content:flex-end}
+  .ft-empty{padding:48px 16px;text-align:center;color:#6b7c93}
+  @media(max-width:700px){.ft-row{grid-template-columns:1fr auto}.ft-row .ft-muted{display:none}}
+  `;
+  function injectCSS() {
+    if (document.getElementById('ft-css')) return;
+    const s = document.createElement('style'); s.id = 'ft-css'; s.textContent = css; document.head.appendChild(s);
+  }
+
+  async function path() {
+    const items = await all(); const out = []; let id = currentFolder;
+    while (id != null) { const f = items.find(i => i.id === id); if (!f) break; out.unshift(f); id = f.parent; }
+    return out;
+  }
+
+  async function render() {
+    if (!panel) return;
+    const items = await all();
+    const crumbs = await path();
+    let list = items.filter(i => query ? i.name.toLowerCase().includes(query.toLowerCase()) : i.parent === currentFolder);
+    list.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.type === 'folder' ? -1 : 1));
+    panel.innerHTML = `
+      <div class="ft-wrap">
+        <div class="ft-head">
+          <div><h1>Files</h1><p>Mag-upload at mag-organize ng mga file, Excel, PDF, at drawing ng project</p></div>
+          <div class="ft-btns">
+            <button class="ft-btn" id="ft-newfolder">+ New Folder</button>
+            <button class="ft-btn primary" id="ft-upload">Upload Files</button>
+            <input type="file" id="ft-input" multiple hidden>
+          </div>
+        </div>
+        <input class="ft-search" id="ft-q" placeholder="Search files and folders..." value="${esc(query)}">
+        <div class="ft-crumbs">
+          <a data-go="root">My Files</a>
+          ${crumbs.map(c => `<span>/</span><a data-go="${c.id}">${esc(c.name)}</a>`).join('')}
+        </div>
+        <div class="ft-drop" id="ft-drop">
+          <div class="ft-card">
+            <div class="ft-row hd"><div>Name</div><div>Size</div><div>Modified</div><div>Actions</div></div>
+            ${list.length ? list.map(rowHTML).join('') : `<div class="ft-empty">${query ? 'Walang nakita.' : 'Walang laman ang folder na ito. I-drag ang mga file dito o pindutin ang Upload Files.'}</div>`}
+          </div>
+        </div>
+      </div>`;
+    bind();
+  }
+
+  function rowHTML(i) {
+    const icon = i.type === 'folder' ? `<div class="ft-folder">DIR</div>` : (k => `<div class="ft-ico" style="background:${k.c}">${k.t}</div>`)(kind(i.name));
+    return `<div class="ft-row" data-id="${i.id}">
+      <div class="ft-name" data-open="${i.id}">${icon}<span class="n" title="${esc(i.name)}">${esc(i.name)}</span></div>
+      <div class="ft-muted">${i.type === 'folder' ? '—' : size(i.size)}</div>
+      <div class="ft-muted">${fmtDate(i.modified)}</div>
+      <div class="ft-acts">
+        ${i.type === 'file' ? `<button class="ft-btn sm" data-dl="${i.id}">Download</button>` : ''}
+        <button class="ft-btn sm" data-rn="${i.id}">Rename</button>
+        <button class="ft-btn sm danger" data-del="${i.id}">Delete</button>
+      </div></div>`;
+  }
+
+  function bind() {
+    const $ = (s) => panel.querySelector(s);
+    const input = $('#ft-input');
+    $('#ft-upload').onclick = () => input.click();
+    input.onchange = () => addFiles(input.files);
+    $('#ft-newfolder').onclick = async () => {
+      const name = prompt('Pangalan ng folder:'); if (!name || !name.trim()) return;
+      await put({ name: name.trim(), type: 'folder', parent: currentFolder, modified: Date.now() }); render();
+    };
+    $('#ft-q').oninput = (e) => {
+      query = e.target.value; clearTimeout(bind.t);
+      bind.t = setTimeout(async () => { await render(); const q = panel.querySelector('#ft-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 200);
+    };
+    panel.querySelectorAll('[data-go]').forEach(a => a.onclick = () => { currentFolder = a.dataset.go === 'root' ? null : Number(a.dataset.go); query = ''; render(); });
+    panel.querySelectorAll('[data-open]').forEach(el => el.onclick = async () => {
+      const it = await get(Number(el.dataset.open));
+      if (it.type === 'folder') { currentFolder = it.id; query = ''; render(); } else download(it);
+    });
+    panel.querySelectorAll('[data-dl]').forEach(b => b.onclick = async () => download(await get(Number(b.dataset.dl))));
+    panel.querySelectorAll('[data-rn]').forEach(b => b.onclick = async () => {
+      const it = await get(Number(b.dataset.rn)); const name = prompt('Bagong pangalan:', it.name);
+      if (!name || !name.trim()) return; it.name = name.trim(); it.modified = Date.now(); await put(it); render();
+    });
+    panel.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const it = await get(Number(b.dataset.del));
+      if (!confirm(`I-delete ang "${it.name}"${it.type === 'folder' ? ' at lahat ng laman nito' : ''}?`)) return;
+      await deleteTree(it.id); render();
+    });
+    const drop = $('#ft-drop');
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+  }
+
+
+  async function addFiles(fileList) {
+    for (const f of fileList) {
+      await put({ name: f.name, type: 'file', parent: currentFolder, size: f.size, mime: f.type, blob: f, modified: Date.now() });
+    }
+    render();
+  }
+
+  function download(it) {
+    const url = URL.createObjectURL(it.blob); const a = document.createElement('a');
+    a.href = url; a.download = it.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  /* ---------- sidebar + overlay ---------- */
+  function findNavItem(label) {
+    for (const el of document.querySelectorAll('a, button, li, div, span')) {
+      if (el.children.length === 0 && el.textContent.trim() === label && el.closest('aside, nav, [class*="side"]')) {
+        return el.closest('a, button, li') || el;
+      }
+    }
+    return null;
+  }
+
+  function pageBg() {
+    for (const el of [document.body, document.documentElement]) {
+      const c = getComputedStyle(el).backgroundColor;
+      if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c;
+    }
+    return '#f3f6fb';
+  }
+  function isDark(c) {
+    const m = (c || '').match(/\d+(\.\d+)?/g); if (!m || m.length < 3) return false;
+    if (m.length > 3 && Number(m[3]) === 0) return false;
+    return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 110;
+  }
+
+  function place() {
+    const nav = document.getElementById('nav-files');
+    if (!isOpen || !panel || !nav) return;
+    const r = nav.__side.getBoundingClientRect();
+    const stacked = r.width > window.innerWidth * 0.6;
+    const bg = pageBg();
+    panel.style.cssText = 'position:fixed;z-index:50;overflow:auto;box-sizing:border-box;background:' + bg + ';' +
+      (stacked
+        ? `left:0;right:0;top:${Math.max(r.bottom, 0)}px;bottom:0;padding:16px;`
+        : `left:${r.right}px;right:0;top:${Math.max(r.top, 0)}px;bottom:0;padding:0 24px 24px 8px;`);
+  }
+
+  
+  
+  
+  function showFiles() {
+    const nav = document.getElementById('nav-files'); if (!nav) return;
+    if (isOpen) return;
+    isOpen = true;
+    if (!panel) { panel = document.createElement('div'); panel.id = 'ft-panel'; }
+    [...nav.parentNode.children].forEach(s => {
+      if (s === nav) return;
+      const dark = [s, ...s.querySelectorAll('*')].some(x => isDark(getComputedStyle(x).backgroundColor));
+      if (dark) s.classList.add('ft-dim');
+    });
+    nav.classList.add('ft-on');
+    document.body.appendChild(panel);
+    place(); render();
+  }
+
+  function hideFiles() {
+    if (!isOpen) return;
+    isOpen = false;
+    const nav = document.getElementById('nav-files');
+    if (nav) { nav.classList.remove('ft-on'); [...nav.parentNode.children].forEach(s => s.classList.remove('ft-dim')); }
+    if (panel) panel.remove();
+  }
+
+
+  let mo = null;
+
+  function stripActive() {
+    const nav = document.getElementById('nav-files'); if (!nav) return;
+    [...nav.parentNode.children].forEach(s => {
+      if (s !== nav && s.classList.contains('active')) s.classList.remove('active');
+    });
+  }
+
+  function showFiles() {
+    const nav = document.getElementById('nav-files'); if (!nav) return;
+    if (isOpen) return;
+    isOpen = true;
+    if (!panel) { panel = document.createElement('div'); panel.id = 'ft-panel'; }
+    nav.classList.add('ft-on');
+    stripActive();
+    mo = new MutationObserver(stripActive);
+    mo.observe(nav.parentNode, { attributes: true, subtree: true, attributeFilter: ['class'] });
+    document.body.appendChild(panel);
+    place(); render();
+  }
+
+  function hideFiles() {
+    if (!isOpen) return;
+    isOpen = false;
+    if (mo) { mo.disconnect(); mo = null; }
+    const nav = document.getElementById('nav-files');
+    if (nav) nav.classList.remove('ft-on');
+    if (panel) panel.remove();
+    setTimeout(() => {
+      const n = document.getElementById('nav-files'); if (!n) return;
+      const v = (location.hash || '#dashboard').slice(1);
+      [...n.parentNode.children].forEach(s => {
+        if (s === n || !s.dataset.view) return;
+        s.classList.toggle('active', s.dataset.view === v);
+      });
+    }, 80);
+  }
+  function setupNav() {
+    if (document.getElementById('nav-files')) return true;
+    const projects = findNavItem('Projects');
+    if (!projects || !projects.parentNode) return false;
+
+    const nav = projects.cloneNode(true);
+    [nav, ...nav.querySelectorAll('*')].forEach(x => {
+      [...x.attributes].forEach(a => {
+        if (a.name.startsWith('data-') || ['href', 'onclick', 'id', 'for', 'name', 'aria-current', 'aria-selected'].includes(a.name)) x.removeAttribute(a.name);
+      });
+      [...x.classList].forEach(c => { if (/active|selected|current/i.test(c)) x.classList.remove(c); });
+    });
+    nav.id = 'nav-files';
+    nav.style.cursor = 'pointer';
+    const walker = document.createTreeWalker(nav, NodeFilter.SHOW_TEXT);
+    let n; while ((n = walker.nextNode())) { if (n.nodeValue.trim()) { n.nodeValue = 'Files'; break; } }
+    projects.parentNode.insertBefore(nav, projects.nextSibling);
+
+    const side = projects.closest('aside, nav, [class*="side"]') || projects.parentElement;
+    nav.__side = side;
+
+    nav.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); showFiles(); }, true);
+
+    document.addEventListener('click', (e) => {
+      if (!isOpen) return;
+      const t = e.target.closest('a, button, li');
+      if (t && !nav.contains(t) && side.contains(t)) hideFiles();
+    }, true);
+
+    window.addEventListener('hashchange', hideFiles);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, { passive: true });
+    return true;
+  }
+
+  async function init() {
+        injectCSS();
+    let me = null;
+    try {
+      me = await (await fetch('whoami.php', { cache: 'no-store' })).json();
+      if (me && !me.error) localStorage.setItem('ft_me', JSON.stringify(me));
+    } catch (e) {}
+    if (!me || me.error) { try { me = JSON.parse(localStorage.getItem('ft_me') || 'null'); } catch (e) {} }
+    if (!me) return;
+    if (me.role !== 'admin') DB_NAME = 'architrack_files_' + me.id;
+    db = await openDB();
+    if (!setupNav()) {
+      const t = setInterval(() => { if (setupNav()) clearInterval(t); }, 400);
+      setTimeout(() => clearInterval(t), 15000);
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+
+<script>
+(function () {
+  const COLORS = { 'Pending': '#e0a800', 'On Hold': '#fd7e14', 'Approved': '#198754', 'Rejected': '#dc3545' };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const host = document.getElementById('appContent');
+  let dash = null;
+
+  /* ----- bilang sa menu + pop-up para sa admin ----- *
+  const link = document.querySelector('a[href="mrf.php"]');
+  const badge = document.createElement('span');
+  badge.className = 'badge text-bg-danger ms-2';
+  badge.hidden = true;
+  if (link) link.appendChild(badge);
+
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;top:70px;right:16px;z-index:2000;width:320px;max-width:calc(100% - 32px)';
+  document.body.appendChild(box);
+
+  function popup(i) {
+    const d = document.createElement('div');
+    d.className = 'alert alert-warning shadow mb-2';
+    d.innerHTML = '<div class="fw-bold">Bagong MRF: ' + esc(i.reference_no) + '</div><div class="small">' +
+      esc(i.site || '') + (i.project ? ' - ' + esc(i.project) : '') + '</div>' +
+      '<a href="mrf.php" class="btn btn-sm btn-primary mt-2 me-2">Buksan</a>' +
+      '<button class="btn btn-sm btn-outline-secondary mt-2">Isara</button>';
+    d.querySelector('button').onclick = () => d.remove();
+    box.appendChild(d);
+  }
+
+  /* ----- panel sa dashboard ----- */
+  function onDashboard() {
+    return host && (location.hash === '' || location.hash === '#dashboard') && host.textContent.includes('Dashboard');
+  }
+
+  function draw(force) {
+    const p = document.getElementById('mrf-dash');
+    if (!onDashboard()) { if (p) p.remove(); return; }
+    if (p && !force) return;
+    if (!dash) return;
+    const panel = p || document.createElement('div');
+    panel.id = 'mrf-dash';
+    panel.style.cssText = 'background:#fff;border-radius:14px;padding:16px;margin-top:12px';
+
+    const chips = Object.keys(COLORS).map(k =>
+      '<span style="background:' + COLORS[k] + ';color:#fff;border-radius:999px;padding:4px 14px;font-size:.85rem;font-weight:600">' +
+      k + ' ' + (dash.counts[k] || 0) + '</span>').join('');
+
+    const rows = dash.items.map(i => {
+      let acts = '';
+      if (dash.admin && (i.status === 'Pending' || i.status === 'On Hold')) {
+        acts = '<button class="btn btn-sm btn-success me-1" data-id="' + i.id + '" data-st="Approved">Approve</button>' +
+          (i.status === 'Pending' ? '<button class="btn btn-sm btn-warning me-1" data-id="' + i.id + '" data-st="On Hold">Hold</button>' : '') +
+          '<button class="btn btn-sm btn-outline-danger" data-id="' + i.id + '" data-st="Rejected">Reject</button>';
+      }
+      return '<tr><td class="fw-semibold">' + esc(i.reference_no) + '</td><td>' + esc(i.site) + '</td><td>' + esc(i.project) + '</td>' +
+        '<td class="text-end">' + (i.total_amount > 0 ? '&#8369; ' + money(i.total_amount) : '') + '</td>' +
+        '<td><span class="badge" style="background:' + (COLORS[i.status] || '#6c757d') + ';color:#fff">' + esc(i.status) + '</span></td>' +
+        (dash.admin ? '<td class="text-end text-nowrap">' + acts + '</td>' : '') + '</tr>';
+    }).join('');
+
+    panel.innerHTML =
+      '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">' +
+      '<h5 class="m-0">Material Requisition Requests</h5><a href="mrf.php" class="btn btn-sm btn-outline-primary">Buksan lahat</a></div>' +
+      '<div class="d-flex gap-2 flex-wrap mb-3">' + chips + '</div>' +
+      '<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>' +
+      '<th>Reference No.</th><th>Site</th><th>Project</th><th class="text-end">Total</th><th>Status</th>' + (dash.admin ? '<th></th>' : '') +
+      '</tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="text-center text-secondary py-3">Wala pang request.</td></tr>') + '</tbody></table></div>';
+
+    if (!p) host.appendChild(panel);
+  }
+
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('#mrf-dash [data-st]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      const r = await fetch('mrf.php?api=status', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: Number(b.dataset.id), status: b.dataset.st }) });
+      const j = await r.json();
+      if (j.error) alert(j.error);
+    } catch (er) { alert('May error sa pag-update.'); }
+    check();
+  });
+
+  if (host) new MutationObserver(() => draw(false)).observe(host, { childList: true });
+  window.addEventListener('hashchange', () => setTimeout(() => draw(false), 150));
+
+  /* ----- kuhanin ang datos ----- */
+  async function check() {
+    try {
+      const a = await fetch('mrf.php?api=pending&t=' + Date.now(), { cache: 'no-store' });
+      if (a.ok) {
+        const j = await a.json();
+        badge.textContent = j.count;
+        badge.hidden = !j.count;
+        const seen = JSON.parse(localStorage.getItem('mrfSeen') || '[]');
+        const fresh = (j.items || []).filter(i => !seen.includes(i.id + '@' + i.updated_at));
+        fresh.slice(0, 3).forEach(popup);
+        if (fresh.length) {
+          localStorage.setItem('mrfSeen', JSON.stringify(seen.concat(fresh.map(i => i.id + '@' + i.updated_at)).slice(-200)));
+        }
+      }
+      const d = await fetch('mrf.php?api=dashboard&t=' + Date.now(), { cache: 'no-store' });
+      if (d.ok) { dash = await d.json(); draw(true); }
+    } catch (e) {}
+  }
+  check();
+  setInterval(check, 15000);
+})();
+</script>
+<script src="mrf_popup.js"></script>
